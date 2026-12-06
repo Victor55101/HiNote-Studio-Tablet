@@ -495,10 +495,10 @@ test('Formula templates nest at the cursor and preserve surrounding normal text'
   await page.getByLabel('Numerador',{exact:true}).fill('a+b');await page.click('[data-template="root"]');
   await page.getByLabel('Interior de raíz',{exact:true}).fill('c');await page.getByLabel('Denominador',{exact:true}).fill('2');
   await page.click('#mathDone');const doc=await page.evaluate(()=>serializeDocument());
-  assert.equal(doc.paragraphs[1].type,'formula');const expr=doc.paragraphs[1].object.expression;
+  const inline=doc.paragraphs[0].segments[1].object;assert.equal(inline.kind,'formula');const expr=inline.expression;
   assert.equal(expr.items[0].text,'x=');const f=expr.items.find(n=>n.type==='fraction');assert.equal(f.den.items[0].text,'2');
   assert.equal(f.num.items.find(n=>n.type==='root').body.items[0].text,'c');
-  assert.deepEqual(await lines(page),['Antes','\uFFFC','','Después']);
+  assert.deepEqual(await lines(page),['Antes\uFFFC','Después']);
   assert.equal(doc.paragraphs[0].segments[0].scale,1);
   await page.click('.inlineObject[data-object-id]');await page.screenshot({path:path.join(root,'test-results','formula-editor.png')});
 });
@@ -875,7 +875,7 @@ test('V34 Pruebas guides the control test and ignores outdated diagnostic replie
 test('V34 Pruebas exports fresh editable math and recovers controls after failure',async page=>{
   await enableNotesProbe(page);await select(page,{line:0,offset:0});await openMath(page);await page.locator('.mathSlot').first().fill('x=9');await page.click('#mathDone');
   await page.click('[data-tab="save"]');await page.click('#openNotesProbe');await finishProbe(page);await page.locator('#probeLegacy summary').click();await page.click('#probeCopyHinote');
-  const call=await page.evaluate(()=>bridgeCalls.filter(c=>c[0]==='probe-action').at(-1)),args=JSON.parse(call[2]);assert.equal(call[1],'page-hinote');assert.equal(args.page,0);assert.equal(args.document.paragraphs.find(p=>p.object).object.expression.items[0].text,'x=9');assert.match(args.document.paragraphs.map(p=>p.segments?.map(s=>s.text).join('')||'').join(''),/Contenido nuevo/);
+  const call=await page.evaluate(()=>bridgeCalls.filter(c=>c[0]==='probe-action').at(-1)),args=JSON.parse(call[2]);assert.equal(call[1],'page-hinote');assert.equal(args.page,0);assert.equal(args.document.paragraphs.flatMap(p=>p.segments||[p]).find(p=>p.object).object.expression.items[0].text,'x=9');assert.match(args.document.paragraphs.map(p=>p.segments?.map(s=>s.text).join('')||'').join(''),/Contenido nuevo/);
   assert.equal(await page.evaluate(()=>exporting),true);await page.evaluate(id=>onNotesProbeResult(id,null,'Prueba de error'),call[3]);assert.equal(await page.evaluate(()=>exporting),false);assert.equal(await page.isDisabled('#probeClose'),false);assert.equal(await page.textContent('#probeStatus'),'Prueba de error');await page.click('#probeClose');assert.equal(await page.getAttribute('#editor','contenteditable'),'true');
 });
 test('V34 Pruebas preserves observations in the exported diagnostic request',async page=>{
@@ -889,7 +889,7 @@ test('V36 offers both native transfer experiments and exports current page for e
   assert.equal(await page.locator('#transferModes > section').count(),2);assert.equal(await page.locator('#probeCopyPng').isVisible(),false);
   for(const [id,action] of [['probeDrawSample','transfer-sample-redraw'],['probeDrawPage','page-redraw'],['probeBridgeSample','page-sample-bridge'],['probeBridgePage','page-bridge'],['probeResumeBridge','transfer-resume'],['probeSaveTemporary','transfer-save'],['probeAccess','transfer-settings'],['probeStop','transfer-stop']]){
     await page.click('#'+id);const call=await page.evaluate(()=>bridgeCalls.filter(c=>c[0]==='probe-action').at(-1));assert.equal(call[1],action);
-    if(action.startsWith('page-')){const args=JSON.parse(call[2]);assert.equal(args.page,0);assert.equal(args.document.paragraphs.find(p=>p.object).object.expression.items[0].text,'x=36');assert.equal(await page.evaluate(()=>exporting),true);}
+    if(action.startsWith('page-')){const args=JSON.parse(call[2]);assert.equal(args.page,0);assert.equal(args.document.paragraphs.flatMap(p=>p.segments||[p]).find(p=>p.object).object.expression.items[0].text,'x=36');assert.equal(await page.evaluate(()=>exporting),true);}
     await finishProbe(page,{message:'Esperando verificación en Notes'});assert.equal(await page.evaluate(()=>exporting),false);
   }
   await page.screenshot({path:path.join(root,'test-results/notes-transfer-v36.png')});
@@ -1080,7 +1080,7 @@ test('V42 arrows and select-all stay inside writable fields and skip object cont
   assert.equal(await page.locator('#tableDone').evaluate(n=>getComputedStyle(n).userSelect),'none');
 });
 test('V43 image body drag keeps selection and image wins only inside its bounds',async page=>{
-  await setup(page);await openTable(page);await page.click('#tableDone');await importImage(page);await page.evaluate(()=>{zoom=.7;applyZoom();const t=serializeDocument().paragraphs[0].table;composition={snapshot:'overlap',page_count:1,table_pages:[[{id:t.id,x:40,y:100,width:900,height:650}]]};previewRevision=revision;TableEditor.render();});
+  await setup(page);await openTable(page);await page.click('#tableDone');await importImage(page);await page.evaluate(()=>{zoom=.7;applyZoom();const t=serializeDocument().paragraphs[0].segments.find(s=>s.table).table;composition={snapshot:'overlap',page_count:1,table_pages:[[{id:t.id,x:40,y:100,width:900,height:650}]]};previewRevision=revision;TableEditor.render();});
   const initial=(await imageState(page)).images[0],shell=await page.locator('#canvasShell').boundingBox(),k=.675*.7;
   await page.touchscreen.tap(shell.x+(initial.x+initial.width/2)*k,shell.y+(initial.y+initial.height/2)*k);
   assert.equal(await page.evaluate(()=>ImageEditor.selected()?.id),initial.id);assert.equal(await page.locator('.tableTarget').count(),0);
@@ -1176,7 +1176,7 @@ test('V44 selected image corners have touch and mouse tolerance over a table',as
   await setup(page);await openTable(page);await page.click('#tableDone');await importImage(page);
   await page.evaluate(()=>{
     const data=ImageEditor.state(),im=data.images[0];Object.assign(im,{x:250,y:250,width:220,height:160,angle:27});ImageEditor.restore(data);ImageEditor.select(im.id);
-    zoom=.65;applyZoom();const t=serializeDocument().paragraphs[0].table;
+    zoom=.65;applyZoom();const t=serializeDocument().paragraphs[0].segments.find(s=>s.table).table;
     composition={snapshot:'overlap-corners',page_count:1,table_pages:[[{id:t.id,x:40,y:100,width:900,height:900}]]};previewRevision=revision;TableEditor.render();
   });
   const session=await page.context().newCDPSession(page);
@@ -1200,7 +1200,7 @@ test('V44 floating actions hide during movement and return on release or cancell
     await setup(page);
     if(kind==='table'){
       await openTable(page);await page.click('#tableDone');
-      await page.evaluate(()=>{zoom=.7;applyZoom();const t=serializeDocument().paragraphs[0].table;composition={snapshot:'drag-table',page_count:1,table_pages:[[{id:t.id,x:60,y:120,width:800,height:250}]]};previewRevision=revision;TableEditor.render();});
+      await page.evaluate(()=>{zoom=.7;applyZoom();const t=serializeDocument().paragraphs[0].segments.find(s=>s.table).table;composition={snapshot:'drag-table',page_count:1,table_pages:[[{id:t.id,x:60,y:120,width:800,height:250}]]};previewRevision=revision;TableEditor.render();});
     }else{await openMath(page,kind);if(kind==='formula')await page.locator('.mathSlot').first().fill('x=2');await page.click('#mathDone');await mathPreview(page);}
     const body=kind==='table'?'.tableSelect':'.objectSelect',bar=kind==='table'?'.tableQuickActions':'.objectQuickActions';
     await page.locator(body).tap();assert.equal(await page.isVisible(bar),true);

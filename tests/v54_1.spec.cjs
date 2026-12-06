@@ -6,7 +6,7 @@ module.exports=({test,setup,select,lines,assert,openMath,openTable,importImage})
     assert.equal(await page.locator('.editorCard>.noteTitle').count(),0);
     await openMath(page,'formula');assert.equal(await page.locator('#mathSize').evaluate(n=>n.tagName),'SELECT');
     await page.selectOption('#mathSize','75');await page.locator('.mathSlot').first().fill('x2');await page.click('#mathDone');
-    const id=await page.evaluate(()=>serializeDocument().paragraphs.find(p=>p.object).object.id);
+    const id=await page.evaluate(()=>serializeDocument().paragraphs.flatMap(p=>p.segments||[p]).find(p=>p.object).object.id);
     await page.evaluate(id=>MathGraphEditor.open('formula',id),id);
     assert.equal(await page.inputValue('#mathSize'),'75');
     await page.click('#mathCancel');await page.evaluate(id=>{const data=MathGraphEditor.state();data.mathObjects[id].size=.731;MathGraphEditor.restore(data);MathGraphEditor.open('formula',id);},id);
@@ -60,7 +60,7 @@ module.exports=({test,setup,select,lines,assert,openMath,openTable,importImage})
   test('V54.1 rich paste in a table cell retains mixed scripts and styles on apply',async page=>{
     await setup(page);await openTable(page);await page.locator('.cellEditor').first().focus();
     await page.evaluate(()=>{const data=new DataTransfer();data.setData('text/plain','H2O + x2');data.setData('text/html','<b>H<sub>2</sub>O</b> + x<sup style="color:#336699;font-style:italic;text-decoration:underline">2</sup>');document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));});
-    await page.click('#tableDone');const runs=await page.evaluate(()=>serializeDocument().paragraphs.find(p=>p.table).table.rows[0].cells[0].segments);
+    await page.click('#tableDone');const runs=await page.evaluate(()=>serializeDocument().paragraphs.flatMap(p=>p.segments||[p]).find(p=>p.table).table.rows[0].cells[0].segments);
     assert.equal(runs.map(s=>s.text).join(''),'H2O + x2');assert.equal(runs.find(s=>s.script==='sub').text,'2');
     const sup=runs.find(s=>s.script==='sup');assert.ok(sup.italic&&sup.underline);assert.equal(sup.color,'#336699');assert.ok(runs[0].bold);
   });
@@ -84,7 +84,7 @@ module.exports=({test,setup,select,lines,assert,openMath,openTable,importImage})
       const cell=document.activeElement;cell.dispatchEvent(new KeyboardEvent('keydown',{key:'V',ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true}));
       for(let i=0;i<2;i++){const data=new DataTransfer();data.setData('text/plain','H2O');cell.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));}
     });
-    await page.click('#tableDone');const runs=await page.evaluate(()=>serializeDocument().paragraphs.find(p=>p.table).table.rows[0].cells[0].segments);
+    await page.click('#tableDone');const runs=await page.evaluate(()=>serializeDocument().paragraphs.flatMap(p=>p.segments||[p]).find(p=>p.table).table.rows[0].cells[0].segments);
     assert.equal(runs.map(s=>s.text).join(''),'H2OH2O');assert.equal(runs.filter(s=>s.script==='sub').length,1);
   });
   for(const kind of ['image','table','formula','graph'])test(`V54.1 ${kind}: stale preview and arriving layout cannot swallow a selection tap`,async page=>{
@@ -94,7 +94,7 @@ module.exports=({test,setup,select,lines,assert,openMath,openTable,importImage})
     await page.evaluate(kind=>{
       const geometry={x:140,y:180,width:400,height:260};
       if(kind==='image'){const state=ImageEditor.state();Object.assign(state.images[0],geometry);ImageEditor.restore(state);}
-      const doc=serializeDocument(),t=doc.paragraphs.find(p=>p.table)?.table,o=doc.paragraphs.find(p=>p.object)?.object;
+      const doc=serializeDocument(),t=doc.paragraphs.flatMap(p=>p.segments||[p]).find(p=>p.table)?.table,o=doc.paragraphs.flatMap(p=>p.segments||[p]).find(p=>p.object)?.object;
       composition={snapshot:'last-visible',page_count:1,layout:{grid_step:58.8},table_pages:[t?[{id:t.id,...geometry}]:[]],object_pages:[o?[{id:o.id,kind:o.kind,...geometry}]:[]]};
       composing=false;previewRevision=revision;currentPage=0;zoom=1;ImageEditor.select(null);TableEditor.clearSelection();MathGraphEditor.clearSelection();applyZoom();
       changed();applyZoom();

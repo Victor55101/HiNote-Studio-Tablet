@@ -42,6 +42,16 @@ const ImageEditor = (() => {
   }
   function restore(data) {
     images=sanitize(data.images || []); minimumPages=1; selectedId=null;
+    // Whole-document restores load their own lines. Image-only restores reuse
+    // existing anchors and add any missing references to the current document.
+    if(!data.lines){
+      const lines=readLines(), anchors=new Set(lines.flat().map(seg=>seg.imageId));
+      const missing=images.filter(im=>!anchors.has(im.id));
+      if(missing.length){
+        for(const im of missing)insertObject(lines,null,'imageId',im.id);
+        renderLines(lines);
+      }
+    }
     if (typeof currentPage !== 'undefined') render();
   }
   function locate(id){
