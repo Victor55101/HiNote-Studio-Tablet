@@ -46,7 +46,17 @@ def _document(raw):
         raise ValueError("El documento supera 10 000 párrafos.")
     chars = segments = cells = 0
     table_ids, object_ids = set(), set()
-    for para in paragraphs:
+    def blocks_and_paragraphs():
+        for para in paragraphs:
+            yield para
+            if para.get("type") in (None, "text"):
+                for segment in para.get("segments", []):
+                    if "table" in segment:
+                        yield {"type":"table", "table":segment["table"]}
+                    elif "object" in segment:
+                        yield {"type":segment["object"]["kind"], "object":segment["object"]}
+
+    for para in blocks_and_paragraphs():
         if para.get("type") == "pdf":
             pdf=para.get("pdf",{})
             if not re.fullmatch(r"[a-f0-9]{64}",str(pdf.get("asset",""))) or not isinstance(pdf.get("index"),int) or not 0<=pdf["index"]<500:
@@ -130,7 +140,7 @@ def compose(project_dir, cache_dir, document_json, settings_json, token=None, pr
     project, cache = Path(project_dir), Path(cache_dir)
     profile_id = json.loads(settings_json or "{}").get("profile", "original")
     library, fallback, profile_revision = calibration.resolve(project, profile_id)
-    inputs = {"version": 53, "paragraphs": doc["paragraphs"], "settings": settings,
+    inputs = {"version": 54, "paragraphs": doc["paragraphs"], "settings": settings,
               "page_insertions": [p["pdf"] for p in doc["paragraphs"] if p.get("type")=="pdf" and "after_page" in p["pdf"]],
               "profile": profile_id, "profile_revision": profile_revision}
     previous = old_info = resume = None

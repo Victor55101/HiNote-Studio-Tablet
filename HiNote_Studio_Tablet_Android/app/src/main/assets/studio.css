@@ -154,3 +154,12 @@ select.nativeSelect{position:absolute!important;left:0!important;top:0!important
 .importReviewActions{display:flex;flex-wrap:wrap;gap:8px;flex-shrink:0}#importReview .btn{margin:0;min-height:44px}
 @media(max-width:760px){#importReview{flex-direction:column;align-items:stretch;gap:10px;margin:0 12px 10px;padding:12px;max-height:36vh}.importReviewActions .btn{flex:1}}
 @media(max-height:680px) and (min-width:761px){#importReview{margin-bottom:8px;padding:9px 12px;max-height:29vh}.importReviewCopy p{font-size:12px}}
+
+/* The replacement character occupies one logical position in DOM ranges. */
+#editor .inlineObject {
+  display:inline-flex; align-items:center; justify-content:center;
+  vertical-align:middle; width:2rem; height:2rem; margin:0 .12rem;
+  padding:0; font-size:0; border:1px solid var(--line-strong);
+  border-radius:.45rem; background:var(--active); color:var(--active-ink);
+}
+#editor .inlineObject svg { width:1.1rem; height:1.1rem; pointer-events:none; }

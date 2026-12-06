@@ -344,7 +344,7 @@ function pasteEditorSelection(event){
       const parsed=JSON.parse(raw);if(parsed.version===46&&Array.isArray(parsed.lines)&&parsed.lines.length&&parsed.lines.length<=10000){
         const ids=new Map(),destination=paragraphOf(readLines()[bookmark()?.start.line]).list;
         const lines=parsed.lines.map(line=>{
-          if(!Array.isArray(line)||line.some(s=>!s||typeof s.text!=='string'||s.tableId||s.objectId))throw Error('Invalid clipboard');
+          if(!Array.isArray(line)||line.some(s=>!s||typeof s.text!=='string'||s.tableId||s.objectId||s.imageId))throw Error('Invalid clipboard');
           const meta={...paragraphOf(line)};
           if(meta.list){const l=meta.list;if(!ids.has(l.id))ids.set(l.id,destination?.type===l.type?destination.id:newListId());meta.list={...l,id:ids.get(l.id),start:destination?.type===l.type?destination.start:l.start};}
           return withParagraph(line,meta);

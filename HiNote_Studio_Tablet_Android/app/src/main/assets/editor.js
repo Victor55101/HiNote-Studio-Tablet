@@ -16,8 +16,42 @@ let folderBusy = false, exportFolderState = {configured:false,label:''};
 let saveRequested = false;
 let activeProfile = 'original';
 let elementClipboard = null, pendingExportMode = 'save', currentExportMode = 'save';
-const isBlockLine=line=>TableEditor.isLine(line)||MathGraphEditor.isLine(line)||PdfEditor.isLine(line);
+const isBlockLine=line=>PdfEditor.isLine(line);
 
+const objectKey = segment => ['tableId','objectId','imageId'].find(key => segment[key]);
+function objectPosition(lines,key,id) {
+  for(const [line,segments] of lines.entries()){
+    let offset=0;
+    for(const seg of segments){
+      offset+=seg.text.length;
+      if(seg[key]===id)return {line,offset};
+    }
+  }
+  return null;
+}
+function insertObject(lines,point,key,id) {
+  let line=Math.min(point?.line??lines.length-1,lines.length-1);
+  if(PdfEditor.isLine(lines[line]))lines.splice(++line,0,[]);
+  const segments=lines[line], offset=Math.min(point?.offset??lineText(segments).length,lineText(segments).length);
+  lines[line]=withParagraph([...sliceSegments(segments,0,offset),{text:'\uFFFC',[key]:id},...sliceSegments(segments,offset)],paragraphOf(segments));
+  return {line,offset:offset+1};
+}
+function removeObject(lines,key,id){
+  return lines.map(line=>line.filter(seg=>seg[key]!==id));
+}
+function objectIcon(segment){
+  const key=objectKey(segment), id=segment[key];
+  const kind=key==='tableId'?'table':key==='imageId'?'image':MathGraphEditor.get(id).kind;
+  const labels={table:'Tabla',image:'Imagen',graph:'Gráfica',formula:'Fórmula'};
+  const button=document.createElement('button');
+  button.type='button';button.className='inlineObject';button.contentEditable='false';
+  button.dataset[key]=id;button.title=labels[kind];button.setAttribute('aria-label','Editar '+labels[kind].toLowerCase());
+  // One UTF-16 unit keeps native Range offsets identical to model offsets.
+  button.textContent='\uFFFC';if(window.StudioUI)button.append(StudioUI.icon(kind));
+  else document.addEventListener('DOMContentLoaded',()=>button.append(StudioUI.icon(kind)),{once:true});
+  button.onclick=()=>{if(kind==='table')TableEditor.open(id);else if(kind==='image')ImageEditor.locate(id);else MathGraphEditor.open(kind,id);};
+  return button;
+}
 function bounded(value, min, max, fallback) {
   const n = Number(value); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 }
@@ -34,6 +68,7 @@ function mergeSegments(segments) {
   for (const seg of segments) {
     if(seg.paragraph){out.push({text:'',paragraph:seg.paragraph});continue;}
     if (seg.pdf) {out.push({text:'\uFFFC',pdf:PdfEditor.normalize(seg.pdf)});continue;}
+    if(seg.imageId){out.push({text:'\uFFFC',imageId:seg.imageId});continue;}
     if (seg.tableId) { out.push({text:'\uFFFC',tableId:seg.tableId}); continue; }
     if (seg.objectId) { out.push({text:'\uFFFC',objectId:seg.objectId}); continue; }
     if (!seg.text) continue;
@@ -63,6 +98,8 @@ function readLines() {
   function walk(node, style, out) {
     if (node.nodeType === Node.TEXT_NODE) { out.push({text: node.nodeValue, ...style}); return; }
     if (node.nodeType !== Node.ELEMENT_NODE || node.tagName === 'BR') return;
+    const key=objectKey(node.dataset);
+    if(key){out.push({text:"\uFFFC",[key]:node.dataset[key]});return;}
     const st = cleanStyle({...style, ...node.dataset});
     for (const child of node.childNodes) walk(child, st, out);
   }
@@ -92,6 +129,7 @@ function renderParagraph(line,marker='') {
   const div=document.createElement('div');div.className='line';decorateParagraph(div,line,marker);
   for(const s of mergeSegments(line)){
     if(s.paragraph)continue;
+    if(objectKey(s)){div.append(objectIcon(s));continue;}
     if(sameStyle(s,DEFAULT_STYLE))div.append(document.createTextNode(s.text));
     else{
       const span=document.createElement('span');Object.assign(span.dataset,cleanStyle(s));
@@ -110,8 +148,6 @@ function renderLines(lines) {
   const fragment=document.createDocumentFragment(),markers=listMarkers(lines);
   lines.forEach((line,i)=>{
     if(PdfEditor.isLine(line))fragment.append(PdfEditor.block(line));
-    else if(TableEditor.isLine(line))fragment.append(TableEditor.block(line));
-    else if(MathGraphEditor.isLine(line))fragment.append(MathGraphEditor.block(line));
     else fragment.append(renderParagraph(line,markers[i]));
   });editor.replaceChildren(fragment);syncMarkerSelection();
 }
@@ -206,7 +242,12 @@ function domPoint(point) {
   const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
   let remaining = point.offset, node, last;
   while ((node = walker.nextNode())) {
-    last = node; if (remaining <= node.length) return [node, remaining]; remaining -= node.length;
+    last = node;
+    if(node.parentElement?.matches('.inlineObject')&&remaining<=1){
+      const button=node.parentElement;
+      return [button.parentNode,[...button.parentNode.childNodes].indexOf(button)+remaining];
+    }
+    if (remaining <= node.length) return [node, remaining]; remaining -= node.length;
   }
   return last ? [last, last.length] : [line, 0];
 }
@@ -265,6 +306,7 @@ function edit(operation, keepControlFocus=false) {
   const n = result.lines.reduce((sum, line) => sum + lineText(line).length, 0) + result.lines.length - 1;
   if (n + TableEditor.count()+MathGraphEditor.count() > MAX_CHARS) { toast('El documento admite hasta 200000 caracteres'); return; }
   if (result.lines.length > 10000) { toast('El documento admite hasta 10000 párrafos'); return; }
+  ImageEditor.reconcile(result.lines);
   renderLines(result.lines);
   if(result.typingStyle)setTypingStyle(result.typingStyle,(result.selection||mark).start);
   restoreSelection(result.selection || mark,!keepControlFocus);
@@ -412,7 +454,7 @@ function serializeDocument() {
     if(PdfEditor.isLine(line))return {type:'pdf',pdf:PdfEditor.normalize(line[0].pdf)};
     if(TableEditor.isLine(line))return {type:'table',table:TableEditor.get(line[0].tableId)};
     if(MathGraphEditor.isLine(line)){const object=MathGraphEditor.get(line[0].objectId);return {type:object.kind,object};}
-    const meta=paragraphOf(line),l=meta.list,segments=line.filter(s=>!s.paragraph);
+    const meta=paragraphOf(line),l=meta.list,segments=line.filter(s=>!s.paragraph).map(seg=>seg.objectId?{text:'\uFFFC',object:MathGraphEditor.get(seg.objectId)}:seg.tableId?{text:'\uFFFC',table:TableEditor.get(seg.tableId)}:seg.imageId?{text:'\uFFFC',imageAnchor:true}:seg);
     if(!l)return {segments,...(meta.indent?{indent_squares:meta.indent}:{}),...(meta.listExit?{list_exit:meta.listExit}:{}),...(meta.pdfGap?{pdf_gap:true}:{})};
     const indent=paragraphIndent(meta),style=l.markerStyle;
     return {segments,list:{id:l.id,type:l.type,marker:l.continuation?l.continuationMarker:markers[i],...(l.continuation?{hide_marker:true}:{}),level:l.level,indent_squares:indent,base_indent_squares:0,
@@ -451,6 +493,8 @@ function restoreDraft() {
     // indentation in the paragraph so level 0 now really reaches the margin.
     if(draft.version<38){const base=Math.floor(bounded(draft.settings?.list_indent_squares,0,6,1));draft.lines=draft.lines.map(line=>!isBlockLine(line)&&listRegex.test(lineText(line))?mergeSegments([{text:'    '.repeat(base),...styleAt(line,0)},...line]):line);}
     if(draft.version<46)draft.lines=migrateTextLists(draft.lines);
+    const anchored=new Set(draft.lines.flat().map(s=>s.imageId));
+    for(const im of draft.images||[])if(!anchored.has(im.id))insertObject(draft.lines,null,'imageId',im.id);
     renderLines(PdfEditor.cleanSlots(draft.lines).lines);typingState=null; $('noteTitle').value = String(draft.title || 'Nueva nota').slice(0, 128);
     for (const [id, key, min, max, fallback] of [['letterSpacing','letter_spacing',-8,8,0],['wordSpacing','word_spacing',12,60,26],['lineRows','line_grid_rows',1,4,1],['listIndent','list_indent_squares',0,6,1]]) $(id).value = bounded(draft.settings?.[key], min, max, fallback);
     $('gridCheck').checked = draft.grid !== false; $('autoPreview').checked = draft.auto !== false; return true;
@@ -497,6 +541,7 @@ window.onExportFolder=(raw,error)=>{
   controls();if(error)toast(error);
 };
 function changed() {
+  ImageEditor.reconcile(readLines());
   saveRequested=false;clearTimeout(refreshTimer); clearTimeout(qualityTimer); revision++; composing = false;
   autoRefreshPending=true;
   PdfEditor.noteCaret();
@@ -643,6 +688,12 @@ editor.addEventListener('keydown', event => {
 });
 editor.addEventListener('beforeinput', event => {
   if (ime || event.isComposing) return;
+  if(event.inputType==='insertText' && event.cancelable && event.data){
+    const mark=bookmark(),line=mark&&readLines()[mark.start.line];
+    if(line?.some(objectKey)){
+      event.preventDefault();edit((lines,range)=>replaceText(lines,range,event.data));return;
+    }
+  }
   if(event.inputType?.startsWith('insert')||event.inputType?.startsWith('delete'))startNativeEdit();
   if(event.inputType?.startsWith('delete') && event.cancelable && deleteStructure(event.inputType.includes('Backward'))){event.preventDefault();return;}
   if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') { event.preventDefault(); undoRedo(event.inputType === 'historyUndo' ? -1 : 1); }

@@ -660,6 +660,7 @@ def plan_object(obj, lib, seed, warnings, check):
     free=width-b.width;align=obj.get("align","left")
     x=math.floor((free/2 if align=="center" else free if align=="right" else 0)/HALF)*HALF
     out.put(b,x,shift)
+    out.inline_baseline = shift + anchor
     if size<obj["size"]-.001:warnings.append(f"Fórmula ajustada al ancho: {round(size*100)} %")
     return out
 

@@ -410,6 +410,13 @@ def _layout_paragraph_lines(items, first_x, continuation_x, right_limit, letter_
                 pending_space["width"] += item["width"]
                 pending_space["underline"] = pending_space.get("underline",False) and item.get("underline",False)
             continue
+        if item["kind"] == "inline":
+            if word:
+                yield from place_word()
+            word = [item]
+            yield from place_word()
+            long_word = False
+            continue
         if long_word:
             if current and not fits(current + [item], start_x):
                 yield flush()
@@ -432,6 +439,72 @@ def _layout_paragraph_lines(items, first_x, continuation_x, right_limit, letter_
         yield from place_word()
     if current or not emitted or ended_with_break:
         yield flush()
+
+
+def _table_item(table, rows, indexes, width, height, offset, lib, letter_spacing):
+    from table_composer import GRID, draw_row, draw_borders
+    def draw(x, y, page, rng):
+        positioned = dict(table, left=x/GRID)
+        top, boundaries = y, []
+        for i in indexes:
+            row = rows[i]
+            draw_row(positioned, row, y, page, lib, letter_spacing, rng)
+            y += row["height"]
+            boundaries.append(y)
+        draw_borders(positioned, top, boundaries, page, indexes)
+    anchor = min(GRID, height)
+    return {"kind":"inline", "ch":"\ufffc", "visual_left":0, "visual_right":width,
+            "above":anchor, "below":height-anchor, "draw":draw, "source_offset":offset}
+
+
+def _paragraph_items(segments, lib, glyph_rng, seed, base_scale, word_spacing,
+                     letter_spacing, warnings, check, max_height):
+    from math_graph_composer import plan_object, draw_object
+    from table_composer import GRID, plan_row
+    offset = 0
+    for seg in segments:
+        check()
+        if seg.get("imageAnchor"):
+            offset += 1
+            continue
+        obj, table = seg.get("object"), seg.get("table")
+        if obj:
+            box = plan_object(obj, lib, seed+offset, warnings, check)
+            width, height = box.width, box.bottom
+            anchor = getattr(box, "inline_baseline", height/2)
+            def draw(x, y, page, rng, obj=obj, box=box):
+                draw_object(dict(obj, left=x/GRID), box, y, page)
+        elif table:
+            rows = [plan_row(table, row, lib, i, seed, word_spacing, letter_spacing, warnings, check)
+                    for i, row in enumerate(table["rows"])]
+            width = sum(table["widths"])*GRID
+            repeat_header = table.get("repeat_header", True)
+            chunk, height = [], 0
+            for i, row in enumerate(rows):
+                if chunk and height+row["height"] > max_height:
+                    yield _table_item(table, rows, chunk, width, height, offset, lib, letter_spacing)
+                    yield {"kind":"break", "source_offset":offset}
+                    chunk = [0] if repeat_header else []
+                    height = rows[0]["height"] if repeat_header else 0
+                if height+row["height"] > max_height:
+                    raise ValueError("Tabla: una fila y su encabezado superan la altura de la página.")
+                chunk.append(i)
+                height += row["height"]
+            yield _table_item(table, rows, chunk, width, height, offset, lib, letter_spacing)
+            offset += 1
+            continue
+        else:
+            chars = _flatten_segments([seg], base_scale)
+            for item, pos in zip(_choose_char_items(chars, lib["glyphs"], glyph_rng, word_spacing, warnings),
+                                 _source_offsets([seg])):
+                yield dict(item, source_offset=offset+pos)
+            offset += len(seg.get("text","").encode("utf-16-le"))//2
+            continue
+        if height > max_height:
+            raise ValueError("La fórmula o gráfica supera la altura de una página.")
+        yield {"kind":"inline", "ch":"\ufffc", "visual_left":0, "visual_right":width,
+               "above":anchor, "below":height-anchor, "draw":draw, "source_offset":offset}
+        offset += 1
 
 
 def _line_max_scale(items: list[dict], marker_scale: float | None = None) -> float:
@@ -482,6 +555,10 @@ def _place_glyph_sequence(
             origin_x += _pair_origin_delta(prev_glyph, item, gap)
         pending_space = 0.0
 
+        if item["kind"] == "inline":
+            item["draw"](origin_x, baseline_y-item["above"], page, rng)
+            prev_glyph = item
+            continue
         ch = item["ch"]
         scale = item["scale"]
         glyph = item["glyph"]
@@ -788,10 +865,9 @@ def compose_document(
             source_point = {"line": paragraph_index+1, "offset": 0}
             continue
         list_info = para.get("list") or None
-        chars = _flatten_segments(para.get("segments", []), base_scale)
-        items = ({**item, "source_offset": offset} for item, offset in zip(
-            _choose_char_items(chars, glyphs, glyph_rng, float(word_spacing), warnings),
-            _source_offsets(para.get("segments", []))))
+        items = _paragraph_items(para.get("segments", []), lib, glyph_rng, seed+paragraph_index*977,
+                                 base_scale, float(word_spacing), float(letter_spacing), warnings,
+                                 check, bottom_limit-grid_step)
 
         marker_items = []
         marker_scale = 1.0 * base_scale
@@ -862,9 +938,15 @@ def compose_document(
                 for i in line["items"] + (marker_items if line_idx == 0 else [])
                 if i["kind"] == "glyph"
             ), default=0.0)
-            if baseline_y + max(0.0, descender) > bottom_limit:
+            above = max((i["above"] for i in line["items"] if i["kind"]=="inline"), default=0)
+            below = max((i["below"] for i in line["items"] if i["kind"]=="inline"), default=0)
+            if above:
+                baseline_y += max(0, above-grid_step*.65)
+                baseline_y = max(baseline_y, grid_step+above)
+            if baseline_y + max(0.0, descender, below) > bottom_limit:
                 source_point = {"line": paragraph_index, "offset": line["source_offset"]}
                 new_page()
+                baseline_y = max(baseline_y, grid_step+above)
 
             if list_info and not list_info.get("hide_marker") and line_idx == 0 and marker_items:
                 _logical, marker_left, marker_right = _sequence_metrics(marker_items, float(letter_spacing))
@@ -894,7 +976,7 @@ def compose_document(
                 rng,
             )
 
-            baseline_y += grid_step * rows if snap_to_grid else grid_step * rows
+            baseline_y += max(grid_step*rows, below+grid_step) if below else grid_step*rows
 
         source_point = {"line": paragraph_index+1, "offset": 0}
 

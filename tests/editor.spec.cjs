@@ -197,7 +197,7 @@ test('Reload preserves images, crops and empty pages without putting binary data
   await setup(page,'Con imagen');await importImage(page);await page.click('#rotateImageRight');
   await page.evaluate(()=>{const state=ImageEditor.state();state.minimumPages=ImageEditor.count()+1;ImageEditor.restore(state);currentPage=state.minimumPages-1;drawCurrent();});await importImage(page,'b',[480,640]);
   const before=await imageState(page);await page.evaluate(()=>saveDraft());await page.reload();await page.waitForSelector('#editor .line');
-  assert.deepEqual(await imageState(page),before);assert.deepEqual(await lines(page),['Con imagen']);
+  assert.deepEqual(await imageState(page),before);assert.deepEqual(await lines(page),['\uFFFC\uFFFCCon imagen']);
   assert.ok(await page.evaluate(()=>localStorage.getItem(DRAFT_KEY).length)<2500);
   assert.equal(await page.evaluate(()=>ImageEditor.count()),2);
 });
@@ -336,19 +336,19 @@ test('Tables preserve anchors, text, rich color, sizes and draft reload',async p
   await page.click('[data-color-for=tableInkColor]');await page.fill('#colorHex','#ff0000');await page.click('#colorDone');
   await page.selectOption('#tableMode','compact');await page.selectOption('#tableAlign','center');await page.selectOption('#tableValign','middle');await page.selectOption('#tableCellSize','0.55');
   await page.click('#tableDone');
-  let doc=await page.evaluate(()=>serializeDocument());assert.equal(doc.paragraphs[1].type,'table');
-  assert.equal(doc.paragraphs[1].table.mode,'compact');const cell=doc.paragraphs[1].table.rows[1].cells[1];
+  let doc=await page.evaluate(()=>serializeDocument());assert.equal(doc.paragraphs[0].segments[0].text,'Antes');
+  assert.equal(doc.paragraphs[0].segments[1].table.mode,'compact');const cell=doc.paragraphs[0].segments[1].table.rows[1].cells[1];
   assert.equal(cell.size,.55);assert.equal(cell.align,'center');assert.equal(cell.valign,'middle');assert.equal(cell.segments[0].color,'#FF0000');assert.equal(cell.segments[0].text,'Rojo');assert.equal(cell.segments[1].color,'#000000');
-  assert.equal(doc.paragraphs.at(-1).segments[0].text,'Después');await page.evaluate(()=>saveDraft());await page.reload();await page.waitForSelector('.tableBlock');
+  assert.equal(doc.paragraphs.at(-1).segments[0].text,'Después');await page.evaluate(()=>saveDraft());await page.reload();await page.waitForSelector('.inlineObject[data-table-id]');
   assert.deepEqual(await page.evaluate(()=>serializeDocument()),doc);
 });
 test('Tables undo insertion, edits and deletion without altering other paragraphs',async page=>{
   await setup(page,'Texto');await openTable(page);await fillCell(page,0,0,'Uno');await page.click('#tableDone');
-  await page.click('#undoBtn');assert.equal(await page.locator('.tableBlock').count(),0);await page.click('#redoBtn');assert.equal(await page.locator('.tableBlock').count(),1);
-  await page.click('.tableBlock button');await fillCell(page,0,0,'Dos');await page.click('#tableDone');await page.click('#undoBtn');
-  assert.equal(await page.evaluate(()=>serializeDocument().paragraphs.find(p=>p.type==='table').table.rows[0].cells[0].segments[0].text),'Uno');
-  await page.click('.tableBlock button');page.once('dialog',d=>d.accept());await page.click('#tableRemove');assert.equal(await page.locator('.tableBlock').count(),0);await page.click('#undoBtn');assert.equal(await page.locator('.tableBlock').count(),1);
-  assert.equal((await lines(page))[0],'Texto');
+  await page.click('#undoBtn');assert.equal(await page.locator('.inlineObject[data-table-id]').count(),0);await page.click('#redoBtn');assert.equal(await page.locator('.inlineObject[data-table-id]').count(),1);
+  await page.click('.inlineObject[data-table-id]');await fillCell(page,0,0,'Dos');await page.click('#tableDone');await page.click('#undoBtn');
+  assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].segments.find(s=>s.table).table.rows[0].cells[0].segments[0].text),'Uno');
+  await page.click('.inlineObject[data-table-id]');page.once('dialog',d=>d.accept());await page.click('#tableRemove');assert.equal(await page.locator('.inlineObject[data-table-id]').count(),0);await page.click('#undoBtn');assert.equal(await page.locator('.inlineObject[data-table-id]').count(),1);
+  assert.equal((await lines(page))[0],'\uFFFCTexto');
 });
 test('TSV paste populates cells; row and column operations preserve content',async page=>{
   await setup(page);await openTable(page);await page.locator('.cellEditor[data-row="0"][data-col="0"]').focus();
@@ -375,8 +375,8 @@ test('Table editor preserves explicit newlines and recovers unfinished changes',
 });
 test('Table block survives text formatting and Enter inserts text after it',async page=>{
   await setup(page);await openTable(page);await page.click('#tableDone');
-  await select(page,{line:0,offset:0},{line:1,offset:0});await page.click('[data-tab="text"]');await page.selectOption('#sizeSel','150');
-  assert.equal(await page.locator('.tableBlock').count(),1);await select(page,{line:0,offset:0});await page.keyboard.press('Enter');await page.keyboard.type('Después');
+  await select(page,{line:0,offset:0},{line:0,offset:1});await page.click('[data-tab="text"]');await page.selectOption('#sizeSel','150');
+  assert.equal(await page.locator('.inlineObject[data-table-id]').count(),1);await select(page,{line:0,offset:1});await page.keyboard.press('Enter');await page.keyboard.type('Después');
   assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].type),'table');assert((await lines(page)).includes('Después'));
 });
 test('Preview table controls move and resize without changing text or images',async page=>{
@@ -395,7 +395,7 @@ test('Cell percentages remain visible after changing cells and reloading',async 
     await page.locator('.cellEditor[data-row="1"][data-col="0"]').focus();await page.locator('.cellEditor[data-row="0"][data-col="0"]').focus();
     assert.equal(await page.inputValue('#tableCellSize'),value);assert.match(await page.locator('#tableCellSize option:checked').textContent(),/Fijo/);
   }
-  await page.selectOption('#tableCellSize','0.6');await page.click('#tableDone');await page.evaluate(()=>saveDraft());await page.reload();await page.click('.tableBlock button');
+  await page.selectOption('#tableCellSize','0.6');await page.click('#tableDone');await page.evaluate(()=>saveDraft());await page.reload();await page.click('.inlineObject[data-table-id]');
   assert.equal(await page.inputValue('#tableCellSize'),'0.6');
   await page.selectOption('#tableMode','compact');assert.equal(await page.inputValue('#tableCellSize'),'0.6');
   await page.selectOption('#tableCellSize','0');assert.match(await page.locator('#tableCellSize option:checked').textContent(),/60–50 %/);
@@ -412,7 +412,7 @@ test('Touch multi-cell formatting preserves unselected cells and supports undo',
   await page.click('#tableDone');const t=await page.evaluate(()=>serializeDocument().paragraphs[0].table);
   for(const i of [0,1,2]){const c=t.rows[i].cells[i];assert.equal(c.size,.6);assert.equal(c.align,'right');assert.equal(c.valign,'middle');assert.equal(c.segments[0].color,'#FF0000');}
   assert.equal(t.rows[1].cells[0].align,'left');assert.equal(t.rows[1].cells[0].size,0);
-  await page.click('.tableBlock button');await page.click('#tableSelectAll');await page.selectOption('#tableCellSize','0.5');await page.click('#tableDone');
+  await page.click('.inlineObject[data-table-id]');await page.click('#tableSelectAll');await page.selectOption('#tableCellSize','0.5');await page.click('#tableDone');
   await page.click('#undoBtn');assert.deepEqual(await page.evaluate(()=>serializeDocument().paragraphs[0].table),t);
 });
 test('Row column whole-table and range selection apply only to marked cells',async page=>{
@@ -437,7 +437,7 @@ test('Selecting additional columns and rows preserves the existing marked cells'
   assert(selected.includes('0:0')&&selected.includes('2:1')&&selected.includes('1:2'));
 });
 test('Named table move buttons change document order and respect ends',async page=>{
-  await setup(page,'Antes\nDespués');await select(page,{line:0,offset:5});await openTable(page);await page.click('#tableDone');await page.click('.tableBlock button');
+  await setup(page,'Antes\n\nDespués');await select(page,{line:1,offset:0});await openTable(page);await page.click('#tableDone');await page.click('.inlineObject[data-table-id]');
   await page.click('#tableMoveUp');assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].type),'table');assert.equal(await page.isDisabled('#tableMoveUp'),true);
   await page.click('#tableMoveDown');assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].segments[0].text),'Antes');
 });
@@ -500,7 +500,7 @@ test('Formula templates nest at the cursor and preserve surrounding normal text'
   assert.equal(f.num.items.find(n=>n.type==='root').body.items[0].text,'c');
   assert.deepEqual(await lines(page),['Antes','\uFFFC','','Después']);
   assert.equal(doc.paragraphs[0].segments[0].scale,1);
-  await page.click('.objectBlock button');await page.screenshot({path:path.join(root,'test-results','formula-editor.png')});
+  await page.click('.inlineObject[data-object-id]');await page.screenshot({path:path.join(root,'test-results','formula-editor.png')});
 });
 test('Formula templates wrap selected text and support field navigation and undo',async page=>{
   await setup(page);await openMath(page);const first=page.locator('.mathSlot').first();await first.fill('a+b');await first.selectText();
@@ -512,11 +512,11 @@ test('Formula templates wrap selected text and support field navigation and undo
 });
 test('Math blocks undo redo reload and recover unfinished formula fields',async page=>{
   await setup(page);await openMath(page);await page.locator('.mathSlot').first().fill('E=mc');await page.click('#mathDone');
-  await page.click('#undoBtn');assert.equal(await page.locator('.objectBlock').count(),0);await page.click('#redoBtn');assert.equal(await page.locator('.objectBlock').count(),1);
-  await page.click('.objectBlock button');await page.locator('.mathSlot').first().fill('E=mc2');await page.evaluate(()=>saveDraft());await page.reload();
+  await page.click('#undoBtn');assert.equal(await page.locator('.inlineObject[data-object-id]').count(),0);await page.click('#redoBtn');assert.equal(await page.locator('.inlineObject[data-object-id]').count(),1);
+  await page.click('.inlineObject[data-object-id]');await page.locator('.mathSlot').first().fill('E=mc2');await page.evaluate(()=>saveDraft());await page.reload();
   await page.waitForSelector('#mathDialog:not(.hidden)');assert.equal(await page.locator('.mathSlot').first().inputValue(),'E=mc2');
   await page.click('#mathCancel');assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].object.expression.items[0].text),'E=mc');
-  await page.click('.objectBlock button');await page.locator('.mathSlot').first().fill('E=mc2');await page.click('#mathDone');await page.evaluate(()=>saveDraft());await page.reload();
+  await page.click('.inlineObject[data-object-id]');await page.locator('.mathSlot').first().fill('E=mc2');await page.click('#mathDone');await page.evaluate(()=>saveDraft());await page.reload();
   assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].object.expression.items[0].text),'E=mc2');
 });
 test('Matrix slots keep row and column structure and per-field color',async page=>{
@@ -533,7 +533,7 @@ test('Graph traces colors guides coordinates and signed axes survive reload',asy
   await page.screenshot({path:path.join(root,'test-results','graph-editor.png')});await page.click('#mathDone');
   const graph=await page.evaluate(()=>serializeDocument().paragraphs[0].object);assert.equal(graph.kind,'graph');assert.equal(graph.series.length,2);assert.equal(graph.series[0].type,'curve');assert.equal(graph.series[0].guides,true);assert.equal(graph.series[1].points[1].label,'O');
   await page.evaluate(()=>saveDraft());await page.reload();assert.deepEqual(await page.evaluate(()=>serializeDocument().paragraphs[0].object),graph);
-  await page.click('.objectBlock button');await graphPane(page,'axes');await page.fill('#graph_xmin','-5');await graphPane(page,'axes');await page.fill('#graph_xmax','10');await page.click('#mathDone');assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].object.xmin),-5);
+  await page.click('.inlineObject[data-object-id]');await graphPane(page,'axes');await page.fill('#graph_xmin','-5');await graphPane(page,'axes');await page.fill('#graph_xmax','10');await page.click('#mathDone');assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].object.xmin),-5);
 });
 test('Dragging graph points uses coordinates and unfinished point input is recovered',async page=>{
   await setup(page);await openMath(page,'graph');await graphPaste(page,'2; 8; A');await page.locator('#graphPoints').blur();
@@ -543,14 +543,26 @@ test('Dragging graph points uses coordinates and unfinished point input is recov
   await page.click('#mathDone');assert.deepEqual(await page.evaluate(()=>serializeDocument().paragraphs[0].object.series[0].points[0]),{x:3,y:7,label:'Pendiente'});
 });
 test('Invalid mathematical geometry is explained and does not replace a saved object',async page=>{
-  await setup(page);await openMath(page,'graph');await page.click('#mathDone');await page.click('.objectBlock button');await graphPaste(page,'20; 4');await page.click('#mathDone');
+  await setup(page);await openMath(page,'graph');await page.click('#mathDone');await page.click('.inlineObject[data-object-id]');await graphPaste(page,'20; 4');await page.click('#mathDone');
   assert.equal(await page.locator('#mathDialog:not(.hidden)').count(),1);assert.match(await page.textContent('#mathMessage'),/límites/);
   await page.click('#mathCancel');assert.deepEqual(await page.evaluate(()=>serializeDocument().paragraphs[0].object.series[0].points),[]);
 });
-test('Side by side graph blocks remove intervening empty lines and retain independent sizes',async page=>{
-  await setup(page);await openMath(page,'graph');await page.click('#mathDone');await select(page,{line:1,offset:0});await openMath(page,'graph');
-  await graphPane(page,'sheet');await page.fill('#mathLeft','8.5');await graphPane(page,'sheet');await page.check('#mathBeside');await page.click('#mathDone');const p=await page.evaluate(()=>serializeDocument().paragraphs);
-  assert.equal(p[0].type,'graph');assert.equal(p[1].type,'graph');assert.equal(p[1].object.beside,true);assert.equal(p[1].object.left,8.5);
+test('Inline graphs keep independent sizes and follow the cursor',async page=>{
+  await setup(page,'AB');await select(page,{line:0,offset:1});
+  for(let i=0;i<2;i++){await openMath(page,'graph');await page.click('#mathDone');}
+  const segments=await page.evaluate(()=>serializeDocument().paragraphs[0].segments);
+  assert.deepEqual(segments.map(s=>s.object?.kind||s.text),['A','graph','graph','B']);
+  assert.deepEqual(await page.evaluate(()=>bookmark().start),{line:0,offset:3});
+  await page.keyboard.type('X');
+  assert.equal((await lines(page))[0],'A\uFFFC\uFFFCXB');
+});
+test('Inline image anchors delete and undo with the selected text',async page=>{
+  await setup(page,'abc');await select(page,{line:0,offset:1});await importImage(page);
+  const before=await imageState(page);assert.equal(before.images.length,1);
+  await select(page,{line:0,offset:0},{line:0,offset:4});await page.keyboard.press('Backspace');
+  assert.equal((await imageState(page)).images.length,0);
+  await page.click('#undoBtn');assert.deepEqual(await imageState(page),before);
+  assert.deepEqual(await lines(page),['a\uFFFCbc']);
 });
 test('Math preview handles stay visible while zooming and moving blocks',async page=>{
   await setup(page);await openMath(page,'graph');await page.click('#mathDone');
@@ -597,7 +609,7 @@ test('Formula power and subscript share the preceding base and deleting an index
   assert.ok(sizes.sup<sizes.base*.55);
   await page.click('#mathDone');const script=await page.evaluate(()=>serializeDocument().paragraphs[0].object.expression.items.find(n=>n.type==='scripts'));
   assert.equal(script.base.items[0].text,'Q');assert.equal(script.sub.items[0].text,'1');assert.equal(script.sup.items[0].text,'2');
-  await page.click('.objectBlock button');const power=page.getByLabel('Exponente',{exact:true});await power.selectText();await page.keyboard.press('Backspace');
+  await page.click('.inlineObject[data-object-id]');const power=page.getByLabel('Exponente',{exact:true});await power.selectText();await page.keyboard.press('Backspace');
   await page.getByRole('textbox',{name:'Subíndice',exact:true}).selectText();await page.keyboard.press('Backspace');await page.keyboard.press('Backspace');await page.getByLabel('Exponente',{exact:true}).click();await page.keyboard.press('Backspace');
   assert.equal(await page.locator('.mathScripts').count(),0);assert.equal(await page.locator('.mathSlot').inputValue(),'Q');
 });
@@ -659,7 +671,7 @@ test('Formula help disappears on writing only and reappears when editing again',
   await page.click('#mathDone');const warning=await page.textContent('#mathMessage');assert.match(warning,/Completa/);
   await page.getByLabel('Denominador',{exact:true}).fill('3');
   assert.equal(await page.textContent('#mathMessage'),warning);
-  await page.click('#mathDone');await page.click('.objectBlock button');
+  await page.click('#mathDone');await page.click('.inlineObject[data-object-id]');
   assert.match(await page.textContent('#mathMessage'),/^Toca una casilla/);
   await page.getByLabel('Numerador',{exact:true}).click();await page.click('#mathDigits button:first-child');
   assert.equal(await page.isVisible('#mathMessage'),false);
@@ -669,15 +681,15 @@ test('Mixed formula and graph rows fit automatically in both orders and undo res
     await setup(page);await openMath(page,first);
     if(first==='formula')await page.locator('.mathSlot').first().fill('x=2');
     await page.click('#mathDone');const before=await page.evaluate(()=>serializeDocument().paragraphs[0].object);
-    await select(page,{line:1,offset:0});await openMath(page,first==='formula'?'graph':'formula');
+    await openMath(page,first==='formula'?'graph':'formula');
     if(first==='graph')await page.locator('.mathSlot').first().fill('y=3');
-    await graphPane(page,'sheet');await page.check('#mathBeside');await page.click('#mathDone');
-    const objects=await page.evaluate(()=>serializeDocument().paragraphs.filter(p=>p.type).map(p=>p.object));
-    assert.equal(objects.length,2);assert.notEqual(objects[0].kind,objects[1].kind);assert.equal(objects[1].beside,true);
-    assert.ok(objects[0].left+objects[0].width<=objects[1].left);assert.ok(objects[1].left+objects[1].width<=16);
+    await page.click('#mathDone');
+    const objects=await page.evaluate(()=>serializeDocument().paragraphs[0].segments.map(s=>s.object));
+    assert.equal(objects.length,2);assert.notEqual(objects[0].kind,objects[1].kind);
+    assert.deepEqual(objects[0],before);
     assert.ok(objects.every(o=>o.width>=(o.kind==='graph'?4:2)));
     await page.click('#undoBtn');assert.deepEqual(await page.evaluate(()=>serializeDocument().paragraphs[0].object),before);
-    assert.equal(await page.locator('.objectBlock').count(),1);
+    assert.equal(await page.locator('.inlineObject[data-object-id]').count(),1);
   }
 });
 test('Graph touch preserves free decimals and only attracts nearby divisions or halves',async page=>{
@@ -744,7 +756,7 @@ test('Notebook current source uses fresh content and requires page review before
   const updated=await page.evaluate(()=>bridgeCalls.filter(c=>c[0]==='notebook-action').at(-1));assert.equal(JSON.parse(updated[2]).document.paragraphs[0].segments[0].text,'Edición posterior');
 });
 
-async function mathPreview(page){await page.evaluate(()=>{const objects=serializeDocument().paragraphs.filter(p=>p.object).map(p=>p.object);composition={snapshot:'selection-mock',page_count:1,object_pages:[objects.map((o,i)=>({id:o.id,kind:o.kind,x:60+i*220,y:75,width:200,height:220}))]};previewRevision=revision;zoom=.8;applyZoom();});}
+async function mathPreview(page){await page.evaluate(()=>{const objects=serializeDocument().paragraphs.flatMap(p=>p.object?[p.object]:(p.segments||[]).flatMap(s=>s.object?[s.object]:[]));composition={snapshot:'selection-mock',page_count:1,object_pages:[objects.map((o,i)=>({id:o.id,kind:o.kind,x:60+i*220,y:75,width:200,height:220}))]};previewRevision=revision;zoom=.8;applyZoom();});}
 async function assertPinnedVisible(page,id){
   const box=await page.locator(id).boundingBox(),ribbon=await page.locator('.toolbar').boundingBox();
   assert.ok(box&&box.x>=ribbon.x&&box.x+box.width<=ribbon.x+ribbon.width);
@@ -777,22 +789,22 @@ test('V38 paste stays pinned after every paste and keeps the reusable element',a
     assert.equal((await page.textContent('#pasteMath')).trim(),'');assert.equal(await page.locator('#pasteMath svg').count(),1);
     assert.equal(await page.getAttribute('#pasteMath','aria-label'),'Pegar tabla, fórmula o gráfica');
     fs.mkdirSync(path.join(root,'test-results'),{recursive:true});await page.screenshot({path:path.join(root,'test-results','v35-pinned-paste-'+kind+'.png')});
-    await select(page,{line:1,offset:0});await page.click('#pasteMath');
-    assert.equal(await page.locator('.objectBlock').count(),2);assert.equal(await page.locator('#toolbarPinned #pasteMath').count(),1);assert.equal(await page.isDisabled('#pasteMath'),false);
-    await page.click('#pasteMath');assert.equal(await page.locator('.objectBlock').count(),3);assert.equal(await page.locator('#toolbarPinned #pasteMath').count(),1);
-    await page.click('#undoBtn');assert.equal(await page.locator('.objectBlock').count(),2);await page.click('#redoBtn');assert.equal(await page.locator('.objectBlock').count(),3);
+    await select(page,{line:0,offset:1});await page.click('#pasteMath');
+    assert.equal(await page.locator('.inlineObject[data-object-id]').count(),2);assert.equal(await page.locator('#toolbarPinned #pasteMath').count(),1);assert.equal(await page.isDisabled('#pasteMath'),false);
+    await page.click('#pasteMath');assert.equal(await page.locator('.inlineObject[data-object-id]').count(),3);assert.equal(await page.locator('#toolbarPinned #pasteMath').count(),1);
+    await page.click('#undoBtn');assert.equal(await page.locator('.inlineObject[data-object-id]').count(),2);await page.click('#redoBtn');assert.equal(await page.locator('.inlineObject[data-object-id]').count(),3);
     await mathPreview(page);await page.locator('.objectSelect').first().click();await page.click('.objectCopy');
     await page.click('[data-tab="insert"]');await scrollRibbonRight(page);await assertPinnedVisible(page,'#pasteMath');
     await page.evaluate(()=>{exporting=true;controls();MathGraphEditor.pasteObject();});
-    assert.equal(await page.locator('.objectBlock').count(),3);assert.equal(await page.locator('#toolbarPinned #pasteMath').count(),1);assert.equal(await page.isDisabled('#pasteMath'),true);
+    assert.equal(await page.locator('.inlineObject[data-object-id]').count(),3);assert.equal(await page.locator('#toolbarPinned #pasteMath').count(),1);assert.equal(await page.isDisabled('#pasteMath'),true);
     await page.evaluate(()=>{exporting=false;controls();});await page.click('#pasteMath');
-    assert.equal(await page.locator('.objectBlock').count(),4);assert.equal(await page.locator('#toolbarPinned #pasteMath').count(),1);
-    const objects=await page.evaluate(()=>serializeDocument().paragraphs.filter(p=>p.object).map(p=>p.object));
+    assert.equal(await page.locator('.inlineObject[data-object-id]').count(),4);assert.equal(await page.locator('#toolbarPinned #pasteMath').count(),1);
+    const objects=await page.evaluate(()=>serializeDocument().paragraphs.flatMap(p=>p.object?[p.object]:(p.segments||[]).flatMap(s=>s.object?[s.object]:[])));
     assert.equal(new Set(objects.map(o=>o.id)).size,4);for(const o of objects.slice(1))assert.deepEqual(o[kind==='formula'?'expression':'series'],objects[0][kind==='formula'?'expression':'series']);
   }
 });
 test('V34 math controls appear only on the tapped object in every tab',async page=>{
-  await setup(page);await openMath(page,'graph');await page.click('#mathDone');await select(page,{line:1,offset:0});await openMath(page,'graph');await page.click('#mathDone');await mathPreview(page);
+  await setup(page);await openMath(page,'graph');await page.click('#mathDone');await select(page,{line:0,offset:1});await openMath(page,'graph');await page.click('#mathDone');await mathPreview(page);
   assert.equal(await page.locator('.objectTarget').count(),0);
   for(const tab of ['text','insert','page','save','calibration']){
     await page.click('[data-tab="'+tab+'"]');await page.locator('.objectSelect').first().click();
@@ -803,10 +815,10 @@ test('V34 math controls appear only on the tapped object in every tab',async pag
 });
 test('V34 copied math retains editable data independently and quick deletion is undoable',async page=>{
   await setup(page);await openMath(page);await page.locator('.mathSlot').first().fill('x=2');await page.click('#mathDone');await mathPreview(page);await page.locator('.objectSelect').click();await page.click('.objectCopy');
-  await select(page,{line:1,offset:0});await page.click('#pasteMath');let objects=await page.evaluate(()=>serializeDocument().paragraphs.filter(p=>p.object).map(p=>p.object));assert.equal(objects.length,2);assert.notEqual(objects[0].id,objects[1].id);assert.deepEqual(objects[0].expression,objects[1].expression);
-  await page.locator('.objectBlock button').last().click();await page.locator('.mathSlot').first().fill('x=9');await page.click('#mathDone');
-  objects=await page.evaluate(()=>serializeDocument().paragraphs.filter(p=>p.object).map(p=>p.object));assert.equal(objects[0].expression.items[0].text,'x=2');assert.equal(objects[1].expression.items[0].text,'x=9');
-  await mathPreview(page);await page.locator('.objectSelect').last().click();await page.click('.objectDelete');assert.equal(await page.locator('.objectBlock').count(),1);await page.click('#undoBtn');assert.equal(await page.locator('.objectBlock').count(),2);
+  await select(page,{line:0,offset:1});await page.click('#pasteMath');let objects=await page.evaluate(()=>serializeDocument().paragraphs.flatMap(p=>p.object?[p.object]:(p.segments||[]).flatMap(s=>s.object?[s.object]:[])));assert.equal(objects.length,2);assert.notEqual(objects[0].id,objects[1].id);assert.deepEqual(objects[0].expression,objects[1].expression);
+  await page.locator('.inlineObject[data-object-id]').last().click();await page.locator('.mathSlot').first().fill('x=9');await page.click('#mathDone');
+  objects=await page.evaluate(()=>serializeDocument().paragraphs.flatMap(p=>p.object?[p.object]:(p.segments||[]).flatMap(s=>s.object?[s.object]:[])));assert.equal(objects[0].expression.items[0].text,'x=2');assert.equal(objects[1].expression.items[0].text,'x=9');
+  await mathPreview(page);await page.locator('.objectSelect').last().click();await page.click('.objectDelete');assert.equal(await page.locator('.inlineObject[data-object-id]').count(),1);await page.click('#undoBtn');assert.equal(await page.locator('.inlineObject[data-object-id]').count(),2);
 });
 test('V43 touch drags math bodies while two fingers keep page pinch working',async page=>{
   await setup(page);await openMath(page,'graph');await page.click('#mathDone');await mathPreview(page);
@@ -832,12 +844,12 @@ test('V34 graph names follow the trace and help stays collapsed until requested'
   await setup(page);await openMath(page,'graph');assert.equal(await page.locator('#graphHelp').getAttribute('open'),null);assert.equal(await page.isVisible('#graphGridInfo'),false);assert.equal(await page.getAttribute('#graphUndo','aria-label'),'Deshacer gráfica');
   await page.locator('#graphBulk summary').click();await page.fill('#graphPoints','1; 9; A\n8; 2; B');await graphPane(page,'trace');await page.fill('#graphTraceLabel','Demanda');await page.locator('#graphTraceLabel').blur();
   assert.equal(await page.locator('[data-trace-label]').count(),1);assert.match(await page.locator('[data-trace-label]').getAttribute('transform'),/rotate\(/);await page.click('#mathDone');
-  const trace=await page.evaluate(()=>serializeDocument().paragraphs[0].object.series[0]);assert.equal(trace.label,'Demanda');assert.equal(trace.labelPosition,'auto');await page.click('.objectBlock button');assert.equal(await page.inputValue('#graphTraceLabel'),'Demanda');await page.click('#mathCancel');
+  const trace=await page.evaluate(()=>serializeDocument().paragraphs[0].object.series[0]);assert.equal(trace.label,'Demanda');assert.equal(trace.labelPosition,'auto');await page.click('.inlineObject[data-object-id]');assert.equal(await page.inputValue('#graphTraceLabel'),'Demanda');await page.click('#mathCancel');
 });
 test('V34 formula auto width reflects native measurements and manual resizing remains explicit',async page=>{
   await setup(page);await openMath(page);assert.equal(await page.isChecked('#mathAutoWidth'),true);await page.locator('.mathSlot').first().fill('x=2');await page.click('#mathDone');
   await page.evaluate(()=>{const o=serializeDocument().paragraphs[0].object;MathGraphEditor.applyMeasurements({object_pages:[[{id:o.id,width:40/.675*2.5}]]});});
-  assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].object.width),2.5);await page.click('.objectBlock button');await graphPane(page,'sheet');await page.fill('#mathWidth','6');await page.locator('#mathWidth').blur();assert.equal(await page.isChecked('#mathAutoWidth'),false);await page.click('#mathDone');assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].object.width),6);
+  assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].object.width),2.5);await page.click('.inlineObject[data-object-id]');await graphPane(page,'sheet');await page.fill('#mathWidth','6');await page.locator('#mathWidth').blur();assert.equal(await page.isChecked('#mathAutoWidth'),false);await page.click('#mathDone');assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].object.width),6);
 });
 
 test('V34 stable keeps Notes experiments out of its interface',async page=>{
@@ -906,17 +918,17 @@ test('V38 list indentation reaches zero, follows paragraphs, and migrates old dr
 });
 test('V38 tables select one at a time in all tabs, copy independently and delete with undo',async page=>{
   await setup(page);assert.equal(await page.isDisabled('#pasteMath'),true);await openTable(page);await fillCell(page,0,0,'Original');await page.click('#tableDone');
-  const preview=()=>{const tables=serializeDocument().paragraphs.filter(p=>p.table).map(p=>p.table);composition={snapshot:'tables',page_count:1,table_pages:[tables.map((t,i)=>({id:t.id,x:59,y:150+i*220,width:500,height:180}))]};previewRevision=revision;zoom=.6;applyZoom();};
+  const preview=()=>{const tables=serializeDocument().paragraphs.flatMap(p=>p.table?[p.table]:(p.segments||[]).flatMap(s=>s.table?[s.table]:[]));composition={snapshot:'tables',page_count:1,table_pages:[tables.map((t,i)=>({id:t.id,x:59,y:150+i*220,width:500,height:180}))]};previewRevision=revision;zoom=.6;applyZoom();};
   await page.evaluate(preview);assert.equal(await page.locator('.tableTarget').count(),0);await page.locator('.tableSelect').tap();await page.click('.tableCopy');
-  await select(page,{line:1,offset:0});await page.click('#pasteMath');assert.equal(await page.locator('.tableBlock').count(),2);
-  await page.locator('.tableBlock button').last().click();await fillCell(page,0,0,'Copia');await page.click('#tableDone');
-  assert.deepEqual(await page.evaluate(()=>serializeDocument().paragraphs.filter(p=>p.table).map(p=>lineText(p.table.rows[0].cells[0].segments))),['Original','Copia']);
+  await select(page,{line:0,offset:1});await page.click('#pasteMath');assert.equal(await page.locator('.inlineObject[data-table-id]').count(),2);
+  await page.locator('.inlineObject[data-table-id]').last().click();await fillCell(page,0,0,'Copia');await page.click('#tableDone');
+  assert.deepEqual(await page.evaluate(()=>serializeDocument().paragraphs.flatMap(p=>p.table?[p.table]:(p.segments||[]).flatMap(s=>s.table?[s.table]:[])).map(t=>lineText(t.rows[0].cells[0].segments))),['Original','Copia']);
   await page.evaluate(preview);
   for(const tab of ['text','insert','page','save','calibration']){
     await page.click('[data-tab="'+tab+'"]');await page.locator('.tableSelect').first().tap();assert.equal(await page.locator('.tableTarget').count(),1);
     const id=await page.locator('.tableTarget').getAttribute('data-id');await page.locator('.tableSelect').last().tap();assert.equal(await page.locator('.tableTarget').count(),1);assert.notEqual(await page.locator('.tableTarget').getAttribute('data-id'),id);
   }
-  await page.click('.tableDelete');assert.equal(await page.locator('.tableBlock').count(),1);await page.click('#undoBtn');assert.equal(await page.locator('.tableBlock').count(),2);
+  await page.click('.tableDelete');assert.equal(await page.locator('.inlineObject[data-table-id]').count(),1);await page.click('#undoBtn');assert.equal(await page.locator('.inlineObject[data-table-id]').count(),2);
 });
 test('V38 quick calibration changes the note and survives reload without opening the manager',async page=>{
   await calibrationBridge(page);await page.click('#closeCalibration');await page.selectOption('#activeProfileSelect','a'.repeat(32));
@@ -1045,7 +1057,7 @@ test('V42 table defaults and immediate ink survive empty-cell typing and applica
   await fillCell(page,0,0,'Rojo');await fillCell(page,1,1,'Normal');await page.click('#tableDone');
   const table=await page.evaluate(()=>serializeDocument().paragraphs[0].table);assert.deepEqual(table.widths,[5,5,5]);assert.deepEqual(table.rows.map(r=>r.height),[2,2,2]);
   assert.equal(table.rows[0].cells[0].segments[0].color,'#EF4444');assert.equal(table.rows[0].cells[0].segments[0].thickness,5);assert.equal(table.rows[1].cells[1].segments[0].color,'#000000');
-  await page.click('.tableBlock button');await page.locator('.cellEditor').first().focus();assert.equal(await page.inputValue('#tableInkWidth'),'5');assert.equal((await page.inputValue('#tableInkColor')).toUpperCase(),'#EF4444');
+  await page.click('.inlineObject[data-table-id]');await page.locator('.cellEditor').first().focus();assert.equal(await page.inputValue('#tableInkWidth'),'5');assert.equal((await page.inputValue('#tableInkColor')).toUpperCase(),'#EF4444');
   await page.click('#tableSelectAll');await page.click('[data-select-for=tableInkWidth]');await page.click('.selectMenu [data-value="2"]');await page.click('#tableDone');
   assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].table.rows[1].cells[1].segments[0].thickness),2);
 });
@@ -1123,7 +1135,7 @@ test('V44 keyboard mode remains enabled through native startup calibration loadi
 test('V44 touch menu choices absorb the compatibility click above a document block',async page=>{
   await setup(page);await openTable(page);await page.click('#tableDone');await page.click('[data-tab=text]');
   await page.locator('[data-select-for=sizeSel]').tap();
-  const target=await page.locator('.tableBlock button').boundingBox();
+  const target=await page.locator('.inlineObject[data-table-id]').boundingBox();
   await page.evaluate(({x,y})=>{
     const m=document.querySelector('.selectMenu'),o=m.querySelector('[data-value="100"]'),r=o.getBoundingClientRect(),b=m.getBoundingClientRect();
     m.style.left=(b.left+x-r.left-r.width/2)+'px';m.style.top=(b.top+y-r.top-r.height/2)+'px';
@@ -1136,7 +1148,7 @@ test('V44 touch menu choices absorb the compatibility click above a document blo
   await page.evaluate(({x,y})=>document.elementFromPoint(x,y).dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:x,clientY:y,detail:1})),{x,y});
   assert.equal(await page.isVisible('#tableDialog'),false,'A select choice must not open the table behind it');
   assert.equal(await page.evaluate(()=>selectionEvents),1);assert.equal(await page.locator('.selectMenu').count(),0);
-  await page.locator('.tableBlock button').tap();assert.equal(await page.isVisible('#tableDialog'),true,'A new deliberate tap is not swallowed');
+  await page.locator('.inlineObject[data-table-id]').tap();assert.equal(await page.isVisible('#tableDialog'),true,'A new deliberate tap is not swallowed');
 });
 
 test('V44 menus isolate outside taps and scrolling without changing an option',async page=>{
@@ -1326,7 +1338,7 @@ require('./v54.spec.cjs')({test,setup,assert,openMath,openTable,importImage});
         await page.goto(`http://127.0.0.1:${server.address().port}`); await page.waitForSelector('#editor .line'); await fn(page);
         assert.deepEqual(errors,[],'Uncaught browser errors'); console.log('PASS '+name);
         if(name.startsWith('Import, rotate')){fs.mkdirSync(path.join(root,'test-results'),{recursive:true});await page.screenshot({path:path.join(root,'test-results/images-editor.png')});}
-        if(name.startsWith('Tables preserve anchors')){await page.click('.tableBlock button');fs.mkdirSync(path.join(root,'test-results'),{recursive:true});await page.screenshot({path:path.join(root,'test-results/tables-editor.png')});}
+        if(name.startsWith('Tables preserve anchors')){await page.click('.inlineObject[data-table-id]');fs.mkdirSync(path.join(root,'test-results'),{recursive:true});await page.screenshot({path:path.join(root,'test-results/tables-editor.png')});}
       } catch (error) {
         failed++; console.error('FAIL '+name+'\n'+error.stack); fs.mkdirSync(path.join(root,'test-results'),{recursive:true});
         await page.screenshot({path:path.join(root,'test-results',name.replace(/[^a-z0-9]+/gi,'-')+'.png'),fullPage:true});
