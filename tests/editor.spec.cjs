@@ -1200,7 +1200,7 @@ test('V44 floating actions hide during movement and return on release or cancell
     await setup(page);
     if(kind==='table'){
       await openTable(page);await page.click('#tableDone');
-      await page.evaluate(()=>{zoom=.7;applyZoom();const t=serializeDocument().paragraphs[0].segments.find(s=>s.table).table;composition={snapshot:'drag-table',page_count:1,table_pages:[[{id:t.id,x:60,y:120,width:800,height:250}]]};previewRevision=revision;TableEditor.render();});
+      await page.evaluate(()=>{zoom=.7;applyZoom();const t=serializeDocument().paragraphs[0].table;composition={snapshot:'drag-table',page_count:1,table_pages:[[{id:t.id,x:60,y:120,width:800,height:250}]]};previewRevision=revision;TableEditor.render();});
     }else{await openMath(page,kind);if(kind==='formula')await page.locator('.mathSlot').first().fill('x=2');await page.click('#mathDone');await mathPreview(page);}
     const body=kind==='table'?'.tableSelect':'.objectSelect',bar=kind==='table'?'.tableQuickActions':'.objectQuickActions';
     await page.locator(body).tap();assert.equal(await page.isVisible(bar),true);

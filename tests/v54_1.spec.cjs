@@ -107,7 +107,10 @@ module.exports=({test,setup,select,lines,assert,openMath,openTable,importImage})
     await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     assert.equal(await page.evaluate(kind=>kind==='image'?!!ImageEditor.selected():!!document.querySelector(kind==='table'?'.tableTarget':'.objectTarget'),kind),true);
     if(kind!=='image'){
-      await page.evaluate(()=>{renderLines(readLines().filter(l=>!isBlockLine(l)));changed();applyZoom();});
+      await page.locator('#editor').focus();
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('Backspace');
+      await page.evaluate(()=>applyZoom());
       assert.equal(await page.locator(selector).count(),0,'Deleted objects never regain hit areas from an old layout');
     }
   });
