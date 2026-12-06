@@ -564,6 +564,14 @@ test('Inline image anchors delete and undo with the selected text',async page=>{
   await page.click('#undoBtn');assert.deepEqual(await imageState(page),before);
   assert.deepEqual(await lines(page),['a\uFFFCbc']);
 });
+test('Inline formula and image survive reload, Select All, deletion and undo',async page=>{
+  await setup(page,'ABC');await select(page,{line:0,offset:2});await openMath(page);await page.locator('.mathSlot').first().fill('x=1');await page.click('#mathDone');
+  await importImage(page);const old=await page.evaluate(()=>{saveDraft();return readLines()});
+  await page.reload();await page.waitForSelector('.inlineObject');assert.deepEqual(await page.evaluate(()=>readLines()),old);
+  await page.click('.inlineObject[data-object-id]');assert.equal(await page.locator('.mathSlot').first().inputValue(),'x=1');await page.click('#mathDone');
+  await page.keyboard.press('Control+a');await page.keyboard.press('Backspace');assert.deepEqual(await lines(page),['']);assert.equal((await imageState(page)).images.length,0);
+  await page.click('#undoBtn');assert.deepEqual(await page.evaluate(()=>readLines()),old);
+});
 test('Math preview handles stay visible while zooming and moving blocks',async page=>{
   await setup(page);await openMath(page,'graph');await page.click('#mathDone');
   await page.evaluate(()=>{const o=serializeDocument().paragraphs[0].object;composition={snapshot:'math-mock',page_count:1,object_pages:[[{id:o.id,kind:o.kind,x:60,y:60,width:415,height:470}]]};previewRevision=revision;zoom=.6;applyZoom();MathGraphEditor.mode(true);});

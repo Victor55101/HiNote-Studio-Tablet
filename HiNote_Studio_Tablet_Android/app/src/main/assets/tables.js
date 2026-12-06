@@ -97,7 +97,7 @@ const TableEditor = (() => {
     el('tableSelectCells').textContent=selecting?'Terminar selección':'Seleccionar celdas';
     el('tableSelectionHint').textContent=selecting?'Toca para marcar o desmarcar. Fila y columna se agregan a la selección. Mayús + clic selecciona un rango; Toda la tabla marca todas las celdas.':'Toca una celda para escribir. Usa Seleccionar celdas para dar formato a varias.';
     syncInk();const at=readLines().findIndex(l=>isLine(l)&&l[0].tableId===originalId);
-    el('tableRemove').disabled=!originalId;el('tableMoveUp').disabled=!originalId||at<=0;el('tableMoveDown').disabled=!originalId||at>=readLines().length-1;window.StudioUI?.syncColors();
+    el('tableRemove').disabled=!originalId;el('tableMoveUp').disabled=!originalId||at<=0;el('tableMoveDown').disabled=at<0||at>=readLines().length-1;window.StudioUI?.syncColors();
   }
   function selectGroup(kind){
     flush();selecting=true;cellSelection=null;

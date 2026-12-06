@@ -248,7 +248,16 @@ def compose(project_dir, cache_dir, document_json, settings_json, token=None, pr
             if para.get("type") in ("formula", "graph"):
                 for text in object_text(para["object"]): used.update(unicodedata.normalize("NFC", text))
             for seg in (cell_segments(para["table"]) if para.get("type") == "table" else para.get("segments", [])):
-                used.update(unicodedata.normalize("NFC", seg["text"]))
+                if seg.get("object"):
+                    texts = object_text(seg["object"])
+                elif seg.get("table"):
+                    texts = (s["text"] for s in cell_segments(seg["table"]))
+                elif seg.get("imageAnchor"):
+                    continue
+                else:
+                    texts = [seg["text"]]
+                for text in texts:
+                    used.update(unicodedata.normalize("NFC", text))
             used.update(str((para.get("list") or {}).get("marker", "")))
         restored = sorted(used & fallback)
         if restored: result["warnings"].insert(0, "Se usó la letra Original para: " + " ".join(restored))

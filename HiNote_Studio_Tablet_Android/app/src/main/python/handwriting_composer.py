@@ -941,8 +941,11 @@ def compose_document(
             above = max((i["above"] for i in line["items"] if i["kind"]=="inline"), default=0)
             below = max((i["below"] for i in line["items"] if i["kind"]=="inline"), default=0)
             if above:
-                baseline_y += max(0, above-grid_step*.65)
-                baseline_y = max(baseline_y, grid_step+above)
+                if not page()["strokes"] and baseline_y == margin_top:
+                    baseline_y = max(baseline_y, grid_step+above)
+                else:
+                    baseline_y += max(0, above-grid_step*.65)
+                    baseline_y = max(baseline_y, grid_step+above)
             if baseline_y + max(0.0, descender, below) > bottom_limit:
                 source_point = {"line": paragraph_index, "offset": line["source_offset"]}
                 new_page()
