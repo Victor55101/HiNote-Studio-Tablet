@@ -12,8 +12,8 @@ const TableEditor = (() => {
   const locked=()=>exporting||folderBusy||CalibrationUI.isBusy()||ImageEditor.isBusy()||MathGraphEditor.isOpen()||NotebookUI.isBusy();
   const newId=()=> 'table_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10);
   const blank=()=>({segments:[],align:'left',valign:'top',size:0});
-  const isLine=line=>Boolean(line?.[0]?.tableId);
-  function live(){const ids=new Set(readLines().filter(isLine).map(l=>l[0].tableId));return Object.fromEntries(Object.entries(tables).filter(([id])=>ids.has(id)));}
+  const isLine=line=>Boolean(line?.length===1 && line[0]?.tableId);
+  function live(){const ids=new Set(readLines().flat().map(seg=>seg.tableId));return Object.fromEntries(Object.entries(tables).filter(([id])=>ids.has(id)));}
   function state(){return {tables:clone(live()),pendingTable:working?{table:clone(working),originalId,insertion}:resume};}
   function restore(data){
     const candidate=data.tables||{};
@@ -41,14 +41,6 @@ const TableEditor = (() => {
     if(Object.keys(live()).length>=50)throw Error('La nota admite hasta 50 tablas');
     const second={...original,id:newId(),gap:0,rows:[...(original.repeat_header!==false?[clone(original.rows[0])]:[]),...original.rows.slice(row)]};
     tables[id]={...original,rows:original.rows.slice(0,row)};tables[second.id]=second;return [{text:'\uFFFC',tableId:second.id}];
-  }
-  function block(line){
-    const id=line[0].tableId,t=tables[id],div=document.createElement('div');
-    div.className='line tableBlock';div.dataset.tableId=id;div.contentEditable='false';
-    const button=document.createElement('button');button.className='btn';button.type='button';
-    button.textContent=t?`▦ Tabla · ${t.rows.length} filas × ${t.widths.length} columnas`:'▦ Tabla no disponible';
-    button.onclick=()=>open(id);div.append(button);
-    const hint=document.createElement('small');hint.textContent=t?`${t.mode==='compact'?'Ajustar al espacio · 60–50 %':'Estándar · 60 %'}${t.rows.some(r=>r.cells.some(c=>c.size>0))?' · Con tamaños fijos por celda':''} · Toca para editar`:'';div.append(hint);return div;
   }
   function show(message){el('tableMessage').textContent=message;}
   function readCell(node){
@@ -104,8 +96,8 @@ const TableEditor = (() => {
     el('tableSelectCells').setAttribute('aria-pressed',String(selecting));el('tableSelectCells').classList.toggle('accent',selecting);
     el('tableSelectCells').textContent=selecting?'Terminar selección':'Seleccionar celdas';
     el('tableSelectionHint').textContent=selecting?'Toca para marcar o desmarcar. Fila y columna se agregan a la selección. Mayús + clic selecciona un rango; Toda la tabla marca todas las celdas.':'Toca una celda para escribir. Usa Seleccionar celdas para dar formato a varias.';
-    syncInk();const at=readLines().findIndex(l=>l[0]?.tableId===originalId);
-    el('tableRemove').disabled=!originalId;el('tableMoveUp').disabled=!originalId||at<=0;el('tableMoveDown').disabled=!originalId||at>=readLines().length-1;window.StudioUI?.syncColors();
+    syncInk();const at=readLines().findIndex(l=>isLine(l)&&l[0].tableId===originalId);
+    el('tableRemove').disabled=!originalId;el('tableMoveUp').disabled=!originalId||at<=0;el('tableMoveDown').disabled=at<0||at>=readLines().length-1;window.StudioUI?.syncColors();
   }
   function selectGroup(kind){
     flush();selecting=true;cellSelection=null;
@@ -137,12 +129,8 @@ const TableEditor = (() => {
     if(cells>2000||chars+readLines().filter(l=>!isBlockLine(l)).reduce((n,l)=>n+lineText(l).length+1,0)+MathGraphEditor.count()>MAX_CHARS){show('La nota admite hasta 2000 celdas y 200000 caracteres');return false;}
     const lines=readLines(),id=working.id;
     tables[id]=clone(working);
-    if(!originalId){
-      const at=Math.min(insertion?.start.line??lines.length-1,lines.length-1);
-      if(!lineText(lines[at])&&!isLine(lines[at]))lines.splice(at,1,[{text:'\uFFFC',tableId:id}],[]);
-      else lines.splice(at+1,0,[{text:'\uFFFC',tableId:id}],[]);
-    }
-    working=null;originalId=null;renderLines(lines);checkpoint();changed();close();return true;
+    const caret=originalId?objectPosition(lines,'tableId',id):insertObject(lines,insertion?.start,'tableId',id);
+    close();renderLines(lines);if(caret)restoreSelection({start:caret,end:caret});checkpoint();changed();return true;
   }
   function modify(fn){flush();fn();cellSelection=null;draw();queueDraft();}
   function structure(kind){modify(()=>{
@@ -202,10 +190,10 @@ const TableEditor = (() => {
     show('Celdas pegadas. Revisa el contenido antes de aplicar la tabla.');
   }
   function move(direction){
-    const id=originalId;if(!id||!commit())return;checkpoint();const lines=readLines(),at=lines.findIndex(l=>l[0]?.tableId===id),to=at+direction;
-    if(to>=0&&to<lines.length){[lines[at],lines[to]]=[lines[to],lines[at]];renderLines(lines);checkpoint();changed();}open(id);
+    const id=originalId;if(!id||!commit())return;checkpoint();const lines=readLines(),at=lines.findIndex(l=>isLine(l)&&l[0].tableId===id),to=at+direction;
+    if(at>=0&&to>=0&&to<lines.length){[lines[at],lines[to]]=[lines[to],lines[at]];renderLines(lines);checkpoint();changed();}open(id);
   }
-  function remove(){const id=originalId;if(!id||!confirm('¿Eliminar la tabla y su contenido de esta nota? Puedes deshacerlo.'))return;const lines=readLines().filter(l=>l[0]?.tableId!==id);delete tables[id];close();renderLines(lines.length?lines:[[]]);checkpoint();changed();}
+  function remove(){const id=originalId;if(!id||!confirm('¿Eliminar la tabla y su contenido de esta nota? Puedes deshacerlo.'))return;const lines=removeObject(readLines(),'tableId',id);delete tables[id];close();renderLines(lines.length?lines:[[]]);checkpoint();changed();}
   function mode(value){active=value;render();}
   function clearSelection(){selectedId=null;render();}
   function selectPreview(id){if(locked()||working||drag||!tables[id])return;selectedId=id;ImageEditor.select(null);MathGraphEditor.clearSelection();render();}
@@ -216,12 +204,10 @@ const TableEditor = (() => {
     const cells=all.reduce((n,t)=>n+t.rows.length*t.widths.length,0),chars=table.rows.reduce((n,r)=>n+r.cells.reduce((m,c)=>m+lineText(c.segments).length,0),0);
     if(all.length>50||cells>2000||characterCount()+chars>MAX_CHARS)return toast('La nota admite hasta 50 tablas, 2000 celdas y 200000 caracteres.');
     const lines=readLines();if(lines.length>9998)return toast('La nota admite hasta 10000 párrafos.');
-    checkpoint();table.id=newId();validate(table);const point=bookmark()?.start;let at=clamp(point?.line??lines.length-1,0,lines.length-1);
-    if(!lineText(lines[at])&&!isBlockLine(lines[at]))lines.splice(at,1,[{text:'\uFFFC',tableId:table.id}],[]);
-    else{at++;lines.splice(at,0,[{text:'\uFFFC',tableId:table.id}],[]);}
-    tables[table.id]=table;selectedId=null;renderLines(lines);const caret={line:at+1,offset:0};restoreSelection({start:caret,end:{...caret}});checkpoint();changed();toast('Tabla pegada. Puedes moverla o editarla.');
+    checkpoint();table.id=newId();validate(table);const point=bookmark()?.start;const caret=insertObject(lines,point,'tableId',table.id);
+    tables[table.id]=table;selectedId=null;renderLines(lines);restoreSelection({start:caret,end:{...caret}});checkpoint();changed();toast('Tabla pegada. Puedes moverla o editarla.');
   }
-  function quickRemove(id){if(locked()||working||drag||!tables[id])return;checkpoint();const lines=readLines().filter(l=>l[0]?.tableId!==id);delete tables[id];selectedId=null;renderLines(lines.length?lines:[[]]);checkpoint();changed();render();toast('Tabla eliminada. Deshacer la recupera.');}
+  function quickRemove(id){if(locked()||working||drag||!tables[id])return;checkpoint();const lines=removeObject(readLines(),'tableId',id);delete tables[id];selectedId=null;renderLines(lines.length?lines:[[]]);checkpoint();changed();render();toast('Tabla eliminada. Deshacer la recupera.');}
   function positionTools(){
     toolsFrame=null;
     const wrap=el('previewWrap').getBoundingClientRect(),shell=el('canvasShell').getBoundingClientRect();
@@ -243,7 +229,7 @@ const TableEditor = (() => {
     const layer=el('tableOverlay');if(!layer)return;if(drag){scheduleTools();return;}layer.replaceChildren();
     if(!composition||locked()||working)return;
     if(!(composition.table_pages?.[currentPage]||[]).some(t=>t.id===selectedId))selectedId=null;
-    const liveIds=new Set(readLines().filter(isLine).map(l=>l[0].tableId));
+    const liveIds=new Set(readLines().flat().map(seg=>seg.tableId));
     for(const t of composition.table_pages?.[currentPage]||[]){
       if(!tables[t.id]||!liveIds.has(t.id))continue;
       const box=document.createElement('div'),k=.675*zoom;box.className='tableHit'+(selectedId===t.id?' tableTarget':'');box.dataset.id=t.id;Object.assign(box.style,{left:`${t.x*k}px`,top:`${t.y*k}px`,width:`${t.width*k}px`,height:`${t.height*k}px`});
@@ -334,5 +320,5 @@ const TableEditor = (() => {
     el('tableDialog').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'&&!e.target.closest('.cellEditor')){const focus=[...el('tableDialog').querySelectorAll('button,input,select,[contenteditable=true]')].filter(n=>!n.disabled&&n.getClientRects().length);const i=focus.indexOf(document.activeElement);if((e.shiftKey&&i===0)||(!e.shiftKey&&i===focus.length-1)){e.preventDefault();focus[e.shiftKey?focus.length-1:0].focus();}}});
     if(resume?.table){try{validate(resume.table);working=resume.table;originalId=resume.originalId;insertion=resume.insertion;activate();show('Se recuperó la tabla que estabas editando. Aplica los cambios o cancela para conservar la versión anterior.');}catch(e){resume=null;}}
   }
-  return {init,open,get,split,block,isLine,state,restore,count,mode,render,clearSelection,selectPreview,pasteObject,cancelPreviewDrag,isDragging:()=>!!drag,isOpen:()=>!!working};
+  return {init,open,get,split,isLine,state,restore,count,mode,render,clearSelection,selectPreview,pasteObject,cancelPreviewDrag,isDragging:()=>!!drag,isOpen:()=>!!working};
 })();

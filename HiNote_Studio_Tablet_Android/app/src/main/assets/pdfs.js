@@ -33,7 +33,10 @@ const PdfEditor=(()=>{
       const page=composition?.pdf_pages?.findIndex(p=>p?.id===pdf.id);
       edit(lines=>{const index=lines.findIndex(l=>l[0]?.pdf?.id===pdf.id);if(index<0)return;
         lines.splice(index,1);if(!lines.length)lines.push([]);
-        if(page>=0)ImageEditor.splicePages(page,1,0);
+        if(page>=0){
+          const removed=ImageEditor.splicePages(page,1,0);
+          lines=lines.map(line=>line.filter(seg=>!removed.has(seg.imageId)));
+        }
         const point={line:Math.min(index,lines.length-1),offset:0};return {lines,selection:{start:point,end:{...point}}};
       });refreshPreview();
     };

@@ -16,7 +16,7 @@ module.exports=({test,setup,assert,openMath,openTable,importImage})=>{
       if(kind==='image'){
         const data=ImageEditor.state();Object.assign(data.images[0],geometry,{angle:0});ImageEditor.restore(data);
       }
-      const doc=serializeDocument(),table=doc.paragraphs.find(p=>p.table)?.table,object=doc.paragraphs.find(p=>p.object)?.object;
+      const doc=serializeDocument(),table=doc.paragraphs.flatMap(p=>p.segments||[p]).find(p=>p.table)?.table,object=doc.paragraphs.flatMap(p=>p.segments||[p]).find(p=>p.object)?.object;
       composition={snapshot:'v54-gestures',page_count:1,layout:{grid_step:58.8},table_pages:[table?[{id:table.id,...geometry}]:[]],object_pages:[object?[{id:object.id,kind:object.kind,...geometry}]:[]]};
       composing=false;previewRevision=revision;currentPage=0;zoom=1.4;
       ImageEditor.select(null);TableEditor.clearSelection();MathGraphEditor.clearSelection();applyZoom();

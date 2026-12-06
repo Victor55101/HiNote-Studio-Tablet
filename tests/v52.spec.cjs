@@ -58,7 +58,7 @@ module.exports=({test,setup,select,lines,assert})=>{
     assert.equal(parts.length,2);assert.equal(parts[0].table.rows.length,before.page_ends[0].row);
     assert.equal(parts[0].table.rows.length+parts[1].table.rows.length,21);
     const after=await composeReal(page);assert.ok(after.pdf_pages[1]);
-    await page.click('#undoBtn');assert.equal(await page.locator('.pdfBlock').count(),0);assert.equal(await page.locator('.tableBlock').count(),1);
+    await page.click('#undoBtn');assert.equal(await page.locator('.pdfBlock').count(),0);assert.equal(await page.locator('.inlineObject[data-table-id]').count(),1);
     assert.equal(await page.evaluate(()=>serializeDocument().paragraphs[0].table.rows.length),20);
   });
   test('V52 PDF after an image-only page retains its physical insertion position',async page=>{

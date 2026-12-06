@@ -34,6 +34,15 @@ class TableTests(unittest.TestCase):
         doc=backend._document(json.dumps({'paragraphs':paragraphs}))
         return compose_document(ASSETS/'glyphs_v24.json',doc)
 
+    def test_long_inline_table_repeats_header_without_an_empty_first_page(self):
+        segments=[{'text':'Hola '}, {'text':'\ufffc','table':table(23,'A',[2])}, {'text':' fin'}]
+        doc=backend._document(json.dumps({'paragraphs':[{'segments':segments}]}))
+        pages=compose_document(ASSETS/'glyphs_v24.json',doc)['pages']
+        self.assertEqual(len(pages),2)
+        first,second=[p['tables'][0]['rows'] for p in pages]
+        self.assertEqual(second[0],0)
+        self.assertEqual(first+second[1:],list(range(23)))
+
     def test_native_grid_and_all_ink_stays_inside_table(self):
         t=table(6,'Hola Ñandú gyp ÁÉÍ _- 123. '*3)
         result=self.compose(t)

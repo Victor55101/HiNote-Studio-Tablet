@@ -33,14 +33,40 @@ const ImageEditor = (() => {
   function state() { return {images:clone(images),minimumPages}; }
   function splicePages(start,remove,add){
     const delta=add-remove;
-    images=images.filter(im=>im.page<start||im.page>=start+remove);
+    const removed=new Set(images.filter(im=>im.page>=start&&im.page<start+remove).map(im=>im.id));
+    images=images.filter(im=>!removed.has(im.id));
     for(const im of images)if(im.page>=start+remove)im.page+=delta;
     minimumPages=1;
     if(!images.some(im=>im.id===selectedId))selectedId=null;
+    return removed;
   }
   function restore(data) {
     images=sanitize(data.images || []); minimumPages=1; selectedId=null;
+    // Whole-document restores load their own lines. Image-only restores reuse
+    // existing anchors and add any missing references to the current document.
+    if(!data.lines){
+      const lines=readLines(), anchors=new Set(lines.flat().map(seg=>seg.imageId));
+      const missing=images.filter(im=>!anchors.has(im.id));
+      if(missing.length){
+        for(const im of missing)insertObject(lines,null,'imageId',im.id);
+        renderLines(lines);
+      }
+    }
     if (typeof currentPage !== 'undefined') render();
+  }
+  function locate(id){
+    const im=images.find(item=>item.id===id);if(!im)return;
+    currentPage=im.page;window.StudioUI?.setTab('insert');drawCurrent();select(id);
+  }
+  function reconcile(lines){
+    const ids=new Set(lines.flat().map(seg=>seg.imageId).filter(Boolean));
+    if(images.every(im=>ids.has(im.id)))return;
+    images=images.filter(im=>ids.has(im.id));if(!selected())selectedId=null;
+    modified();
+  }
+  function anchor(id,point){
+    const lines=readLines(),caret=insertObject(lines,point,'imageId',id);
+    renderLines(lines);restoreSelection({start:caret,end:caret},false);
   }
   function count() { return Math.max(1,minimumPages,composition?.page_count||1,...images.map(im=>im.page+1)); }
   function position(node, im) {
@@ -132,7 +158,7 @@ const ImageEditor = (() => {
     if(!replace && images.length>=200){toast('La nota admite hasta 200 imágenes');return;}
     if(!replace && images.filter(im=>im.page===currentPage).length>=20){toast('Cada página admite hasta 20 imágenes. Añade otra página.');return;}
     if(!window.AndroidBridge?.requestImage){toast('Inserta imágenes desde la app Android');return;}
-    finishGesture(false);pending={id:replace?selectedId:null,page:currentPage};busy=true;updateControls();controls();
+    finishGesture(false);pending={point:bookmark()?.start,id:replace?selectedId:null,page:currentPage};busy=true;updateControls();controls();
     try{AndroidBridge.requestImage(++ticket);}catch(e){busy=false;pending=null;updateControls();controls();toast(e.message);}
   }
   window.onImageImported=(id,raw,error)=>{
@@ -147,7 +173,7 @@ const ImageEditor = (() => {
         else{
           const scale=Math.min(700/a.pixelWidth,900/a.pixelHeight);
           im={id:newId(),asset:a.asset,page:target.page,x:80,y:150,width:a.pixelWidth*scale,height:a.pixelHeight*scale,angle:0,pixelWidth:a.pixelWidth,pixelHeight:a.pixelHeight,crop:fullCrop()};
-          images.push(im);
+          images.push(im);anchor(im.id,target.point);
         }
         currentPage=im.page;selectedId=im.id;
       });
@@ -278,8 +304,8 @@ const ImageEditor = (() => {
   el('imageAngle').onchange=e=>setAngle(Number(e.target.value));
   el('imagePage').onchange=e=>{const page=Number(e.target.value)-1;if(!Number.isInteger(page)||page<0||page>=500){updateControls();return;}if(page!==currentPage&&images.filter(im=>im.page===page).length>=20){toast('La página destino ya tiene 20 imágenes');updateControls();return;}edit(()=>{const im=selected();if(im){im.page=page;currentPage=page;}});drawCurrent();};
   el('imageBack').onclick=()=>reorder(false);el('imageFront').onclick=()=>reorder(true);
-  el('deleteImage').onclick=()=>edit(()=>{images=images.filter(im=>im.id!==selectedId);selectedId=null;});
-  el('duplicateImage').onclick=()=>{if(images.length>=200||images.filter(im=>im.page===currentPage).length>=20){toast('Límite: 20 imágenes por página y 200 por nota');return;}edit(()=>{const im=selected();if(im){const copy=clone(im);copy.id=newId();copy.x+=25;copy.y+=25;fit(copy);images.push(copy);selectedId=copy.id;}});};
+  el('deleteImage').onclick=()=>edit(()=>{renderLines(removeObject(readLines(),'imageId',selectedId));images=images.filter(im=>im.id!==selectedId);selectedId=null;});
+  el('duplicateImage').onclick=()=>{if(images.length>=200||images.filter(im=>im.page===currentPage).length>=20){toast('Límite: 20 imágenes por página y 200 por nota');return;}edit(()=>{const im=selected();if(im){const copy=clone(im);copy.id=newId();copy.x+=25;copy.y+=25;fit(copy);images.push(copy);anchor(copy.id,objectPosition(readLines(),'imageId',im.id));selectedId=copy.id;}});};
   // Decide multitouch in capture phase, before a selected table/formula can
   // claim the second finger of a gesture that started by panning the page.
   el('previewWrap').addEventListener('pointerdown',e=>{
@@ -311,6 +337,6 @@ const ImageEditor = (() => {
     }
     if(e.key==='Escape'&&active){finishGesture(true);select(null);}
   });
-  return {state,restore,count,render,updateControls,mode,finishGesture,pageChanged:()=>{if(gesture&&gesture.page!==currentPage)finishGesture(true);},sanitize,selected,select,normalizeAngle,splicePages,
+  return {state,restore,count,locate,reconcile,render,updateControls,mode,finishGesture,pageChanged:()=>{if(gesture&&gesture.page!==currentPage)finishGesture(true);},sanitize,selected,select,normalizeAngle,splicePages,
     hitAt:e=>active?(cornerAt(e)?selected():hit(point(e))):null,isBusy:()=>busy||folderBusy,exportJSON:()=>JSON.stringify(images),selection,modified};
 })();

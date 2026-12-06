@@ -33,6 +33,20 @@ def graph(**options):
             'points':[{'x':1,'y':9,'label':'A'},{'x':4,'y':5,'label':'B'},{'x':9,'y':2,'label':'C'}]}],**options}
 
 class MathGraphTests(unittest.TestCase):
+    def test_inline_objects_share_a_line_and_wrap_at_their_measured_width(self):
+        def run(width):
+            objects = [formula(row('x'), id='a', width=width), formula(row('y'), id='b', width=width)]
+            parts = [{'text':'A'}, *[{'text':'\ufffc','object':o} for o in objects], {'text':'B'}]
+            doc = backend._document(json.dumps({'paragraphs':[{'segments':parts}]}))
+            return compose_document(ASSETS/'glyphs_v24.json',doc)['pages'][0]
+        compact=run(3)
+        a,b=compact['objects']
+        self.assertEqual(a['y'], b['y'])
+        self.assertGreaterEqual(b['x'], a['x']+a['width'])
+        self.assertGreater(next(p['x'] for p in compact['placements'] if p['char']=='B'), b['x']+b['width'])
+        a,b=run(9)['objects']
+        self.assertGreaterEqual(b['y'], a['y']+a['height'])
+
     def test_graph_numbers_keep_v33_scaled_width_in_preview_and_native_export(self):
         for size,thickness in ((.4,2),(.6,2),(1,5)):
             with self.subTest(size=size,thickness=thickness):
